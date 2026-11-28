@@ -109,6 +109,10 @@ define(
 			var hasWrap = this.lineWidth != null;
 			var wrapLimit = this.lineWidth;
 
+			// Where each line starts in the replaced text, so
+			// getLineEmojiBounds can find a line's emoji after a measure.
+			var lineStarts = this._lineStarts = [];
+
 			for (var i = 0, l = hardLines.length; i < l; i++) {
 				var str = hardLines[i];
 				var w = null;
@@ -129,8 +133,9 @@ define(
 							if (w + wordW > wrapLimit) {
 								if (paint) {
 									this._drawLineWithEmoji(ctx, str, count * lineHeight, charCount, lineHeight);
-									charCount += str.length + 1;
 								}
+								lineStarts.push(charCount);
+								charCount += str.length + 1;
 								if (lines) lines.push(str);
 								if (w > maxW) maxW = w;
 								str = words[j + 1] || "";
@@ -145,14 +150,15 @@ define(
 				}
 
 				var lineW;
+				lineStarts.push(charCount);
 				if (paint) {
 					lineW = this._drawLineWithEmoji(ctx, str, count * lineHeight, charCount, lineHeight);
-					charCount += str.length + 1;
 				} else {
 					// When not painting, reuse computed width if available, else measure once.
 					lineW = (w == null) ? ctx.measureText(str).width : w;
 				}
 
+				charCount += str.length + 1;
 				if (lines) lines.push(str);
 				if (lineW > maxW) maxW = lineW;
 				count++;
@@ -233,6 +239,33 @@ define(
 				return;
 			}
 
+			this._getEmojiImage(emoji, lineHeight * EmojiText.EMOJI_LINE_FRACTION, function (img) {
+				var box = this._emojiBox(ctx, img, x, lineHeight);
+
+				ctx.drawImage(
+					img,
+					0, 0,
+					img.width, img.height,
+					box.left,
+					y + box.top,
+					box.right - box.left,
+					box.bottom - box.top
+				);
+			}.bind(this));
+		};
+
+		/**
+		 * Where an emoji image lands: horizontally from the left edge `x`
+		 * of its placeholder, vertically from the top of its line box.
+		 * Without a loaded image it is the placeholder's width.
+		 * @param {CanvasRenderingContext2D} ctx context with the text's font
+		 * @param {HTMLImageElement|null} img
+		 * @param {number} x
+		 * @param {number} lineHeight
+		 * @returns {{left: number, right: number, top: number, bottom: number}}
+		 * @private
+		 */
+		p._emojiBox = function (ctx, img, x, lineHeight) {
 			// Measured per font: one context draws texts of many sizes.
 			if (ctx._emojiMetricsFont !== ctx.font) {
 				ctx._emojiMetricsFont = ctx.font;
@@ -241,19 +274,68 @@ define(
 
 			var spacerWidth = ctx._emojiSpacerWidth;
 			var targetHeight = lineHeight * EmojiText.EMOJI_LINE_FRACTION;
+			var targetWidth = (img && img.height) ? targetHeight * (img.width / img.height) : spacerWidth;
+			var left = x + ((spacerWidth - targetWidth) / 2);
+			var top = (lineHeight - targetHeight) / 2;
 
-			this._getEmojiImage(emoji, targetHeight, function (img) {
-				var targetWidth = targetHeight * (img.width / img.height);
+			return {
+				'left': left,
+				'right': left + targetWidth,
+				'top': top,
+				'bottom': top + targetHeight
+			};
+		};
 
-				ctx.drawImage(
-					img,
-					0, 0,
-					img.width, img.height,
-					x + ((spacerWidth - targetWidth) / 2),
-					y + ((lineHeight - targetHeight) / 2),
-					targetWidth, targetHeight
-				);
-			}.bind(this));
+		/**
+		 * The box the emoji images of one line cover, for BigText's ink fit:
+		 * a placeholder is blank space to measureText, so without this a
+		 * flag in front of a name was left out and the name alone was
+		 * centred (pushing the flag out of its box).
+		 *
+		 * Valid after a measure (getMetrics) of the current text.
+		 * @param {CanvasRenderingContext2D} ctx context with the text's font, textAlign 'left'
+		 * @param {number} lineIndex
+		 * @param {string} line the line as getMetrics returned it
+		 * @param {number} lineHeight
+		 * @returns {{left: number, right: number, top: number, bottom: number}|null}
+		 *          left/right from the line's left edge, top/bottom from the
+		 *          line box's top; null when the line has no emoji.
+		 */
+		p.getLineEmojiBounds = function (ctx, lineIndex, line, lineHeight) {
+			if (!this._emoji || this._emoji.length === 0 || !this._lineStarts) {
+				return null;
+			}
+
+			var start = this._lineStarts[lineIndex];
+			if (typeof start === 'undefined') {
+				return null;
+			}
+
+			var bounds = null;
+			for (var e = 0; e < this._emoji.length; e++) {
+				var entry = this._emoji[e];
+				if (entry.index < start || entry.index >= start + line.length || !entry.data.src) {
+					continue;
+				}
+
+				var img = loadedImages[entry.data.src];
+				if (!img || !img.complete || img.naturalHeight === 0) {
+					img = null;
+				}
+
+				var x = ctx.measureText(line.substring(0, entry.index - start)).width;
+				var box = this._emojiBox(ctx, img, x, lineHeight);
+				if (bounds === null) {
+					bounds = box;
+				} else {
+					bounds.left = Math.min(bounds.left, box.left);
+					bounds.right = Math.max(bounds.right, box.right);
+					bounds.top = Math.min(bounds.top, box.top);
+					bounds.bottom = Math.max(bounds.bottom, box.bottom);
+				}
+			}
+
+			return bounds;
 		};
 
 		/**

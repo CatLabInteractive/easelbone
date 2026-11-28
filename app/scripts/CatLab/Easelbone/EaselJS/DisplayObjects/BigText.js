@@ -204,29 +204,52 @@ define(
             ctx.textBaseline = 'top';
             ctx.textAlign = 'left';
 
-            var top = 0;
-            var bottom = 0;
+            var top = null;
+            var bottom = null;
             var left = 0;
             var right = 0;
 
             for (var i = 0; i < lines.length; i++) {
                 var m = ctx.measureText(lines[i]);
 
-                if (i === 0) {
-                    top = -m.actualBoundingBoxAscent;
-                }
-                if (i === lines.length - 1) {
-                    bottom = (i * metrics.lineHeight) + m.actualBoundingBoxDescent;
-                }
-
                 // Measured from the line's left edge; shift to where the
                 // aligned anchor point will be.
                 var anchorShift = m.width * anchorFactor;
-                left = Math.max(left, m.actualBoundingBoxLeft + anchorShift);
-                right = Math.max(right, m.actualBoundingBoxRight - anchorShift);
+
+                // Emoji images (flags) are drawn over blank placeholders,
+                // which have no glyph ink: add their boxes. A line with
+                // nothing but emoji has no text ink at all, and the metrics
+                // of its blank placeholders must not count.
+                var emoji = text.getLineEmojiBounds
+                    ? text.getLineEmojiBounds(ctx, i, lines[i], metrics.lineHeight)
+                    : null;
+                var hasTextInk = !emoji || /\S/.test(lines[i]);
+
+                if (hasTextInk) {
+                    if (i === 0) {
+                        top = -m.actualBoundingBoxAscent;
+                    }
+                    if (i === lines.length - 1) {
+                        bottom = (i * metrics.lineHeight) + m.actualBoundingBoxDescent;
+                    }
+
+                    left = Math.max(left, m.actualBoundingBoxLeft + anchorShift);
+                    right = Math.max(right, m.actualBoundingBoxRight - anchorShift);
+                }
+
+                if (emoji) {
+                    var lineTop = i * metrics.lineHeight;
+                    top = top === null ? lineTop + emoji.top : Math.min(top, lineTop + emoji.top);
+                    bottom = bottom === null ? lineTop + emoji.bottom : Math.max(bottom, lineTop + emoji.bottom);
+                    left = Math.max(left, anchorShift - emoji.left);
+                    right = Math.max(right, emoji.right - anchorShift);
+                }
             }
             ctx.restore();
 
+            if (top === null || bottom === null) {
+                return null;
+            }
             if (bottom <= top || left + right <= 0) {
                 return null;
             }

@@ -3,6 +3,7 @@
 <head lang="en">
     <meta charset="utf-8">
     <title>BigText emoji fixture</title>
+    <link rel="icon" href="data:,">
     <style>body { margin: 0; }</style>
 </head>
 <body>
@@ -22,6 +23,7 @@
     //   text  - the string to render (default '🟥')
     //   font  - font family (default 'sans-serif')
     //   w, h  - container size (default 700x300)
+    //   align - BigText alignment: center (default), left or right
     //   lineHeightFactor - when present, registers it for `font` via
     //             BigText.setFontLineHeightFactor. Below 1 the line box is
     //             shorter than the emoji image, the ratio an iPhone's wide
@@ -86,7 +88,7 @@
             container.y = CONTAINER.y;
             stage.addChild(container);
 
-            var bigText = new BigText(text, font, '#fff');
+            var bigText = new BigText(text, font, '#fff', params.align || 'center');
             container.addChild(bigText);
 
             createjs.Ticker.timingMode = createjs.Ticker.TIMEOUT;
