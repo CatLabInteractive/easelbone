@@ -81,7 +81,20 @@ async function measureInk(browser, baseUrl, query) {
                 }
             }
 
-            return {red: done(red), white: done(white), container: window.__container};
+            red = done(red);
+            white = done(white);
+            var all = null;
+            if (red || white) {
+                all = box();
+                [red, white].forEach(function (b) {
+                    if (b) {
+                        grow(all, b.left, b.top);
+                        grow(all, b.right, b.bottom);
+                    }
+                });
+            }
+
+            return {red: red, white: white, all: all, container: window.__container};
         });
 
         result.errors = errors;
@@ -175,6 +188,60 @@ async function runScenarios(baseUrl) {
                     check(this.name, Math.abs(offset) <= Math.max(CENTER_TOLERANCE_PX, redHeight * 0.2),
                         'emojiMiddle=' + middle(result.red) + ' textMiddle=' + middle(result.white) +
                         ' emojiHeight=' + redHeight);
+                }
+            },
+            {
+                // A flag in front of a name: the emoji's placeholder has no
+                // glyph ink, so fitting on the text's ink alone centred the
+                // name and pushed the flag out to the left.
+                name: 'an emoji in front of text is centred together with it',
+                query: '?text=' + encodeURIComponent('🟥 Belgium') + '&w=700&h=120',
+                assert: function (result) {
+                    var g = gaps(result.all, result.container);
+                    check(this.name,
+                        Math.abs(g.left - g.right) <= CENTER_TOLERANCE_PX && g.left >= 0,
+                        JSON.stringify(g));
+                }
+            },
+            {
+                name: 'an emoji after text is centred together with it',
+                query: '?text=' + encodeURIComponent('Belgium 🟥') + '&w=700&h=120',
+                assert: function (result) {
+                    var g = gaps(result.all, result.container);
+                    check(this.name,
+                        Math.abs(g.left - g.right) <= CENTER_TOLERANCE_PX && g.right >= 0,
+                        JSON.stringify(g));
+                }
+            },
+            {
+                // The image is centred on a placeholder wider than itself,
+                // so it keeps a small inset, as a glyph's side bearing does.
+                name: 'a left-aligned emoji in front of text stays inside its box',
+                query: '?text=' + encodeURIComponent('🟥 Belgium') + '&w=700&h=120&align=left',
+                assert: function (result) {
+                    var g = gaps(result.all, result.container);
+                    check(this.name, g.left >= 0 && g.right >= 0 && g.left < result.container.height / 4, JSON.stringify(g));
+                }
+            },
+            {
+                // It used to be measured outside the box and cut off.
+                name: 'a right-aligned emoji after text stays inside its box',
+                query: '?text=' + encodeURIComponent('Belgium 🟥') + '&w=700&h=120&align=right',
+                assert: function (result) {
+                    var g = gaps(result.all, result.container);
+                    check(this.name, g.left >= 0 && g.right >= 0 && g.right < result.container.height / 4, JSON.stringify(g));
+                }
+            },
+            {
+                // Two lines, the flag alone on the last one: its image is
+                // part of the block's height.
+                name: 'an emoji on its own line counts in the vertical centring',
+                query: '?text=' + encodeURIComponent('Belgium\n🟥') + '&w=700&h=300',
+                assert: function (result) {
+                    var g = gaps(result.all, result.container);
+                    check(this.name,
+                        Math.abs(g.top - g.bottom) <= CENTER_TOLERANCE_PX && g.top >= 0 && g.bottom >= 0,
+                        JSON.stringify(g));
                 }
             },
             {
