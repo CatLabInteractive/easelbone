@@ -20,7 +20,7 @@
     "grunt-contrib-watch": "^1.1.0",
     "http-server": "^14.1.1",
     "playwright": "^1.45.0",
-    "terser": "^4.1.2"
+    "terser": "^4.8.2"
   },
   "dependencies": {
     "backbone": "^1.*",
